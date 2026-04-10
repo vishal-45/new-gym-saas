@@ -1,0 +1,348 @@
+generator client {
+  provider        = "prisma-client-js"
+  engineType      = "library"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Gym {
+  id          String   @id // Clerk Organization ID
+  name        String
+  logo        String?
+  address     String?
+  contact     String?
+  email       String?
+  
+  // Platform Subscription (Plan the gym pays for)
+  subscriptionPlan    String   @default("FREE") // FREE, PRO, ENTERPRISE
+  subscriptionStatus  String   @default("TRIALING") // TRIALING, ACTIVE, PAST_DUE, CANCELED
+  trialEndsAt         DateTime?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  members     Member[]
+  plans       MembershipPlan[]
+  staff       Staff[]
+  classes     GymClass[]
+  schedules   ClassSchedule[]
+  workouts    Workout[]
+  dietPlans   DietPlan[]
+  supportTickets SupportTicket[]
+
+  // Online Payments
+  razorpayEnabled     Boolean  @default(false)
+  razorpayKeyId       String?
+  razorpayKeySecret   String?
+  upiId               String?  // Added for Personal UPI
+  paymentProvider     String   @default("RAZORPAY") // RAZORPAY, MANUAL_UPI, NONE
+}
+
+model GlobalActivity {
+  id          String   @id @default(cuid())
+  type        String   // GYM_CREATED, MEMBER_JOINED, PAYMENT_PROCESSED, TRAINER_INVITED
+  message     String
+  gymId       String?
+  gymName     String?
+  metadata    Json?
+  
+  createdAt   DateTime @default(now())
+}
+
+model Staff {
+  id        String   @id @default(cuid()) // Clerk User ID or CUID
+  name      String
+  email     String   @unique
+  phone     String?
+  role      String   // OWNER, MANAGER, TRAINER, RECEPTIONIST
+  gymId     String
+  gym       Gym      @relation(fields: [gymId], references: [id])
+  
+  // Invitation system
+  invitationToken       String?   @unique
+  invitationSentAt      DateTime?
+  invitationAcceptedAt  DateTime?
+  
+  schedules ClassSchedule[]
+  createdWorkouts Workout[]
+  assignedWorkouts WorkoutAssignment[]
+  createdDietPlans DietPlan[]
+  assignedDietPlans DietPlanAssignment[]
+  supportTickets SupportTicket[]
+  verifiedPayments Payment[] @relation("VerifiedBy")
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Member {
+  id          String   @id @default(cuid())
+  clerkId     String?  @unique // Optional if member has a user account
+  name        String
+  email       String?
+  phone       String?
+  status      String   @default("ACTIVE") // ACTIVE, EXPIRED, FROZEN, CANCELLED
+  gymId       String
+  gym         Gym      @relation(fields: [gymId], references: [id])
+  
+  subscriptions Subscription[]
+  attendance    Attendance[]
+  payments      Payment[]
+  workoutAssignments WorkoutAssignment[]
+  dietPlanAssignments DietPlanAssignment[]
+  bookings            Booking[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model MembershipPlan {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  price       Float
+  duration    Int      // Duration in days
+  gymId       String
+  gym         Gym      @relation(fields: [gymId], references: [id])
+  
+  subscriptions Subscription[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Subscription {
+  id          String   @id @default(cuid())
+  memberId    String
+  member      Member   @relation(fields: [memberId], references: [id])
+  planId      String
+  plan        MembershipPlan @relation(fields: [planId], references: [id])
+  startDate   DateTime
+  endDate     DateTime
+  status      String   @default("ACTIVE")
+  gymId       String
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Attendance {
+  id          String   @id @default(cuid())
+  memberId    String
+  member      Member   @relation(fields: [memberId], references: [id])
+  date        DateTime @default(now())
+  status      String   @default("PRESENT")
+  gymId       String
+  
+  createdAt   DateTime @default(now())
+}
+
+model Payment {
+  id          String   @id @default(cuid())
+  memberId    String
+  member      Member   @relation(fields: [memberId], references: [id])
+  amount      Float
+  method      String   // CASH, CARD, UPI, ONLINE
+  status      String   @default("PAID")
+  description String?
+  gymId       String
+  
+  // Razorpay fields
+  razorpayOrderId     String?
+  razorpayPaymentId   String?
+  razorpaySignature   String?
+  
+  // Manual UPI / Verification fields
+  transactionId       String?  // For manual UPI
+  proofImage          String?  // URL to screenshot
+  verifiedById        String?
+  verifiedBy          Staff?   @relation("VerifiedBy", fields: [verifiedById], references: [id])
+  verifiedAt          DateTime?
+  
+  createdAt   DateTime @default(now())
+}
+
+model GymClass {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  capacity    Int      @default(20)
+  gymId       String
+  gym         Gym      @relation(fields: [gymId], references: [id])
+  
+  schedules   ClassSchedule[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model ClassSchedule {
+  id          String   @id @default(cuid())
+  classId     String
+  gymClass    GymClass @relation(fields: [classId], references: [id], onDelete: Cascade)
+
+  trainerId   String?
+  trainer     Staff?   @relation(fields: [trainerId], references: [id])
+  startTime   DateTime
+  endTime     DateTime
+  dayOfWeek   Int      // 1-7 (Mon-Sun)
+  gymId       String
+  gym         Gym      @relation(fields: [gymId], references: [id])
+  bookings    Booking[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Booking {
+  id              String        @id @default(cuid())
+  scheduleId      String
+  schedule        ClassSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  memberId        String
+  member          Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  status          String        @default("BOOKED") // BOOKED, CANCELLED, ATTENDED, NO_SHOW
+  
+  attendanceMarked Boolean      @default(false)
+  
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([scheduleId, memberId])
+  @@index([scheduleId])
+  @@index([memberId])
+}
+
+model Workout {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  difficulty  String   @default("BEGINNER") // BEGINNER, INTERMEDIATE, ADVANCED
+  gymId       String
+  gym         Gym      @relation(fields: [gymId], references: [id])
+  createdById String
+  createdBy   Staff    @relation(fields: [createdById], references: [id])
+  
+  exercises   Exercise[]
+  assignments WorkoutAssignment[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Exercise {
+  id          String   @id @default(cuid())
+  name        String
+  sets        Int
+  reps        String   // String to handle ranges like "12-15"
+  weight      String?  // Optional weight suggestion
+  order       Int      // Display order
+  workoutId   String
+  workout     Workout  @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+}
+
+model WorkoutAssignment {
+  id          String   @id @default(cuid())
+  memberId    String
+  member      Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  workoutId   String
+  workout     Workout  @relation(fields: [workoutId], references: [id], onDelete: Cascade)
+  assignedById String
+  assignedBy  Staff    @relation(fields: [assignedById], references: [id])
+  notes       String?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([memberId, workoutId])
+}
+
+model DietPlan {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  gymId       String
+  gym         Gym      @relation(fields: [gymId], references: [id])
+  createdById String
+  createdBy   Staff    @relation(fields: [createdById], references: [id])
+  
+  meals       Meal[]
+  assignments DietPlanAssignment[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Meal {
+  id          String   @id @default(cuid())
+  dietPlanId  String
+  dietPlan    DietPlan @relation(fields: [dietPlanId], references: [id], onDelete: Cascade)
+  time        String   // e.g. "08:00 AM" or "Breakfast"
+  description String   // e.g. "3 Egg whites, 1 slice whole wheat bread"
+  calories    Int?
+  protein     Float?
+  carbs       Float?
+  fats        Float?
+  order       Int      // Display order
+}
+
+model DietPlanAssignment {
+  id          String   @id @default(cuid())
+  memberId    String
+  member      Member   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  dietPlanId  String
+  dietPlan    DietPlan @relation(fields: [dietPlanId], references: [id], onDelete: Cascade)
+  assignedById String
+  assignedBy  Staff    @relation(fields: [assignedById], references: [id])
+  notes       String?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([memberId, dietPlanId])
+}
+
+model SupportTicket {
+  id          String   @id @default(cuid())
+  subject     String
+  message     String
+  status      String   @default("OPEN") // OPEN, IN_PROGRESS, RESOLVED, CLOSED
+  priority    String   @default("MEDIUM") // LOW, MEDIUM, HIGH, URGENT
+  
+  gymId       String
+  gym         Gym      @relation(fields: [gymId], references: [id])
+  
+  creatorId   String
+  creator     Staff    @relation(fields: [creatorId], references: [id])
+  
+  adminNotes  String?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model GlobalSettings {
+  id                String   @id @default("1")
+  platformName      String   @default("GymFlow Pro")
+  platformLogo      String?
+  primaryColor      String   @default("#2563eb")
+  supportEmail      String   @default("support@gymflow.pro")
+  maintenanceMode   Boolean  @default(false)
+  
+  // New Governance Fields
+  trialDays         Int      @default(14)
+  allowPublicSignup Boolean  @default(true)
+  
+  // Announcement System
+  announcementTitle   String?
+  announcementMessage String?
+  announcementType    String   @default("INFO") // INFO, WARNING, SUCCESS
+  showAnnouncement    Boolean  @default(false)
+ 
+  // SEO & Social
+  metaTitle         String?
+  metaDescription   String?
+  
+  updatedAt         DateTime @updatedAt
+}
